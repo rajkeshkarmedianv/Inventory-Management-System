@@ -1,164 +1,187 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client"
 
-import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-
-/* ================= API HELPERS ================= */
-
-const getToken = () =>
-  typeof window !== "undefined"
-    ? localStorage.getItem("token")
-    : null
-
-const fetchProfile = async (token: string) => {
-  const res = await fetch("http://localhost:3000/api/auth/profile", {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!res.ok) throw new Error("Failed to fetch profile")
-  return res.json()
-}
-
-const fetchProductsCount = async (token: string) => {
-  const res = await fetch("http://localhost:3000/api/products?limit=1", {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  const json = await res.json()
-  return json.data.meta.total
-}
-
-const fetchUsersStats = async (token: string) => {
-  const [active, inactive] = await Promise.all([
-    fetch("http://localhost:3000/api/users?isActive=true", {
-      headers: { Authorization: `Bearer ${token}` },
-    }).then(r => r.json()),
-    fetch("http://localhost:3000/api/users?isActive=false", {
-      headers: { Authorization: `Bearer ${token}` },
-    }).then(r => r.json()),
-  ])
-
-  return {
-    active: active.data.meta.total,
-    inactive: inactive.data.meta.total,
-  }
-}
-
-const fetchInventoryStats = async (token: string) => {
-  const res = await fetch("http://localhost:3000/api/inventory/stats", {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  const json = await res.json()
-  return json.data
-}
-
-/* ================= PAGE ================= */
+import { useAuth } from "@/app/context/AuthContext"
+import { usersApi, productsApi, inventoryApi } from "@/lib/api"
+import Navbar from "@/app/components/Navbar"
+import Link from "next/link"
 
 export default function DashboardPage() {
-  const [token, setToken] = useState<string | null>(null)
-  const [dark, setDark] = useState(false)
+  const { user } = useAuth()
 
-  useEffect(() => {
-    setToken(getToken())
-  }, [])
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark)
-  }, [dark])
-
-  /* ===== QUERIES ===== */
-
-  const profileQuery = useQuery({
-    queryKey: ["profile", token],
-    queryFn: () => fetchProfile(token as string),
-    enabled: !!token,
-  })
-
-  const productsQuery = useQuery({
-    queryKey: ["products-count"],
-    queryFn: () => fetchProductsCount(token as string),
-    enabled: !!token,
-  })
-
-  const usersQuery = useQuery({
+  // Fetch stats
+  const { data: usersData } = useQuery({
     queryKey: ["users-stats"],
-    queryFn: () => fetchUsersStats(token as string),
-    enabled: !!token,
+    queryFn: () => usersApi.getAll({ limit: 1 }),
+    enabled: !!user,
   })
 
-  const inventoryQuery = useQuery({
+  const { data: usersActiveData } = useQuery({
+    queryKey: ["users-active"],
+    queryFn: () => usersApi.getAll({ isActive: true, limit: 1 }),
+    enabled: !!user,
+  })
+
+  const { data: usersInactiveData } = useQuery({
+    queryKey: ["users-inactive"],
+    queryFn: () => usersApi.getAll({ isActive: false, limit: 1 }),
+    enabled: !!user,
+  })
+
+  const { data: productsData } = useQuery({
+    queryKey: ["products-count"],
+    queryFn: () => productsApi.getAll({ limit: 1 }),
+    enabled: !!user,
+  })
+
+  const { data: inventoryStats } = useQuery({
     queryKey: ["inventory-stats"],
-    queryFn: () => fetchInventoryStats(token as string),
-    enabled: !!token,
+    queryFn: () => inventoryApi.getStats(),
+    enabled: !!user,
   })
 
-  if (!token || profileQuery.isLoading) {
-    return <p className="p-6">Loading dashboard…</p>
+  if (!user) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <p className="text-gray-600">Loading...</p>
+      </div>
+    )
   }
 
-  const user = profileQuery.data.data
+  const totalUsers = usersData?.meta?.total || 0
+  const activeUsers = usersActiveData?.meta?.total || 0
+  const inactiveUsers = usersInactiveData?.meta?.total || 0
+  const totalProducts = productsData?.meta?.total || 0
+  const inStockItems = inventoryStats?.inStockItems || 0
+  const outOfStockItems = inventoryStats?.outOfStockItems || 0
 
   return (
-    <div className="min-h-screen bg-gray-100 dark:bg-gray-900">
+    <>
+      <Navbar filters={[]} />
+      <div className="p-6 bg-gray-50 min-h-screen">
+        <div className="max-w-7xl mx-auto">
+          {/* Header */}
+          <div className="mb-8">
+            <h1 className="text-4xl font-bold text-gray-900 mb-2">
+              Dashboard Overview
+            </h1>
+            <p className="text-gray-600">
+              Welcome back, <span className="font-semibold text-purple-600">{user.email}</span>
+            </p>
+          </div>
 
-      {/* ================= NAVBAR ================= */}
-      <nav className="bg-white dark:bg-gray-800 px-6 py-4 flex justify-between items-center border-b">
-        <h1 className="text-xl font-bold">Smart Inventory</h1>
-
-        <div className="flex items-center gap-6">
-          {/* Dark Mode */}
-          <button onClick={() => setDark(!dark)}>
-            {dark ? "🌞" : "🌙"}
-          </button>
-
-          {/* Profile */}
-          <div className="relative group">
-            <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold cursor-pointer">
-              {user.email[0].toUpperCase()}
+          {/* Stats Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            {/* Users Section */}
+            <div className="bg-white rounded-xl shadow-lg p-6 border border-gray-200 hover:border-purple-300 transition-all">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-xl font-bold text-gray-900">Users</h2>
+                <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
+                  <span className="text-2xl">👥</span>
+                </div>
+              </div>
+              <div className="space-y-3">
+                <div className="flex justify-between items-center pb-3 border-b border-gray-200">
+                  <span className="text-gray-600">Total Users</span>
+                  <span className="text-2xl font-bold text-gray-900">{totalUsers}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-green-600 font-medium">Active</span>
+                  <span className="text-xl font-bold text-green-600">{activeUsers}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-red-600 font-medium">Inactive</span>
+                  <span className="text-xl font-bold text-red-600">{inactiveUsers}</span>
+                </div>
+              </div>
             </div>
 
-            <div className="absolute right-0 mt-3 w-56 bg-white dark:bg-gray-800 shadow rounded-lg opacity-0 group-hover:opacity-100 transition">
-              <div className="p-4 border-b">
-                <p className="font-semibold">{user.email}</p>
-                <p className="text-sm text-gray-500 capitalize">
-                  {user.role}
-                </p>
+            {/* Products Section */}
+            <div className="bg-white rounded-xl shadow-lg p-6 border border-gray-200 hover:border-purple-300 transition-all">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-xl font-bold text-gray-900">Products</h2>
+                <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
+                  <span className="text-2xl">📦</span>
+                </div>
               </div>
-              <button className="w-full text-left px-4 py-2 text-red-600">
-                Logout
-              </button>
+              <div className="space-y-3">
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-600">Total Products</span>
+                  <span className="text-2xl font-bold text-gray-900">{totalProducts}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Inventory Section */}
+            <div className="bg-white rounded-xl shadow-lg p-6 border border-gray-200 hover:border-purple-300 transition-all">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-xl font-bold text-gray-900">Inventory</h2>
+                <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
+                  <span className="text-2xl">📊</span>
+                </div>
+              </div>
+              <div className="space-y-3">
+                <div className="flex justify-between items-center pb-3 border-b border-gray-200">
+                  <span className="text-green-600 font-medium">In Stock</span>
+                  <span className="text-xl font-bold text-green-600">{inStockItems}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-red-600 font-medium">Out of Stock</span>
+                  <span className="text-xl font-bold text-red-600">{outOfStockItems}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Actions */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <Link
+              href="/products"
+              className="bg-white rounded-xl shadow-lg p-6 border border-gray-200 hover:border-purple-300 hover:shadow-xl transition-all group"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 bg-linear-to-br from-purple-400 to-purple-600 rounded-lg flex items-center justify-center text-white text-2xl group-hover:scale-110 transition-transform">
+                  📦
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold text-gray-900 mb-1">Products</h3>
+                  <p className="text-sm text-gray-600">Manage product catalog</p>
+                </div>
+              </div>
+            </Link>
+
+            <Link
+              href="/inventory"
+              className="bg-white rounded-xl shadow-lg p-6 border border-gray-200 hover:border-purple-300 hover:shadow-xl transition-all group"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 bg-linear-to-br from-purple-400 to-purple-600 rounded-lg flex items-center justify-center text-white text-2xl group-hover:scale-110 transition-transform">
+                  📊
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold text-gray-900 mb-1">Inventory</h3>
+                  <p className="text-sm text-gray-600">Track stock levels</p>
+                </div>
+              </div>
+            </Link>
+
+            <div className="bg-linear-to-br from-purple-50 to-purple-100 rounded-xl shadow-lg p-6 border border-purple-200">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 bg-white rounded-lg flex items-center justify-center text-purple-600 text-2xl shadow-md">
+                  👤
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold text-gray-900 mb-1">Your Role</h3>
+                  <p className="text-sm font-medium text-purple-700 capitalize">{user.role.replace("_", " ")}</p>
+                  <p className="text-xs text-gray-600 mt-1">
+                    {user.isActive ? "✓ Active Account" : "⚠ Inactive Account"}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </nav>
-
-      {/* ================= DASHBOARD ================= */}
-      <div className="p-6 space-y-6">
-
-        <h2 className="text-3xl font-bold">
-          Welcome, Raj 👋
-        </h2>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-
-          <Stat title="Products" value={productsQuery.data ?? 0} />
-          <Stat title="Active Users" value={usersQuery.data?.active ?? 0} />
-          <Stat title="Inactive Users" value={usersQuery.data?.inactive ?? 0} />
-          <Stat title="In Stock Items" value={inventoryQuery.data?.inStockItems ?? 0} />
-          <Stat title="Out of Stock" value={inventoryQuery.data?.outOfStockItems ?? 0} />
-
-        </div>
       </div>
-    </div>
-  )
-}
-
-/* ================= CARD ================= */
-
-function Stat({ title, value }: { title: string; value: number }) {
-  return (
-    <div className="bg-white dark:bg-gray-800 p-5 rounded-xl shadow border">
-      <p className="text-sm text-gray-500">{title}</p>
-      <h3 className="text-2xl font-bold mt-2">{value}</h3>
-    </div>
+    </>
   )
 }

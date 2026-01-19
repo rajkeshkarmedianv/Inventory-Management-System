@@ -1,4 +1,4 @@
-/* eslint-disable prettier/prettier */
+/* eslint-disable @typescript-eslint/no-unsafe-return */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsInt,
@@ -9,8 +9,12 @@ import {
   IsEnum,
   IsString,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Type, Transform } from 'class-transformer';
 import { InventoryStatus } from '../entities/inventory.entity';
+
+/* ============================
+   CREATE INVENTORY DTO
+============================ */
 
 export class CreateInventoryDto {
   @ApiProperty({ example: 1, description: 'Product ID' })
@@ -26,6 +30,10 @@ export class CreateInventoryDto {
   quantity: number;
 }
 
+/* ============================
+   UPDATE INVENTORY DTO
+============================ */
+
 export class UpdateInventoryDto {
   @ApiPropertyOptional({ example: 150, description: 'Updated quantity' })
   @IsOptional()
@@ -34,6 +42,9 @@ export class UpdateInventoryDto {
   quantity?: number;
 }
 
+/* ============================
+   SORT & ORDER ENUMS
+============================ */
 
 export enum InventorySortBy {
   ID = 'id',
@@ -49,8 +60,15 @@ export enum SortOrder {
   DESC = 'DESC',
 }
 
+/* ============================
+   FILTER INVENTORY DTO
+============================ */
+
 export class FilterInventoryDto {
-  @ApiPropertyOptional({ example: 'Laptop', description: 'Search by product name' })
+  @ApiPropertyOptional({
+    example: 'Laptop',
+    description: 'Search by product name',
+  })
   @IsOptional()
   @IsString()
   search?: string;
@@ -58,9 +76,10 @@ export class FilterInventoryDto {
   @ApiPropertyOptional({
     example: InventoryStatus.IN_STOCK,
     enum: InventoryStatus,
-    description: 'Filter by status',
+    description: 'Filter by inventory status',
   })
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? undefined : value))
   @IsEnum(InventoryStatus, { message: 'Invalid status' })
   status?: InventoryStatus;
 
@@ -96,7 +115,11 @@ export class FilterInventoryDto {
   @IsEnum(SortOrder, { message: 'Sort order must be ASC or DESC' })
   sortOrder?: SortOrder;
 
-  @ApiPropertyOptional({ example: 1, description: 'Page number', minimum: 1 })
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'Page number',
+    minimum: 1,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()

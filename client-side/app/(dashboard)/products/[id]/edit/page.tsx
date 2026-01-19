@@ -1,11 +1,11 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client"
 
 import { useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { useQuery, useMutation } from "@tanstack/react-query"
-
-/* ================= TYPES ================= */
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { productsApi } from "@/lib/api"
+import Toast from "@/app/components/Toast"
+import Navbar from "@/app/components/Navbar"
 
 interface Product {
   id: number
@@ -20,62 +20,13 @@ interface UpdateProductPayload {
   description?: string
 }
 
-/* ================= API ================= */
-
-const fetchProductById = async (id: string): Promise<Product> => {
-  const token = localStorage.getItem("token")
-
-  const res = await fetch(
-    `http://localhost:3000/api/products/${id}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  )
-
-  if (!res.ok) {
-    throw new Error("Failed to fetch product")
-  }
-
-  const json = await res.json()
-  return json.data
-}
-
-const updateProduct = async ({
-  id,
-  payload,
-}: {
-  id: string
-  payload: UpdateProductPayload
-}) => {
-  const token = localStorage.getItem("token")
-
-  const res = await fetch(
-    `http://localhost:3000/api/products/${id}`,
-    {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    }
-  )
-
-  if (!res.ok) {
-    throw new Error("Update failed")
-  }
-
-  return res.json()
-}
-
-/* ================= PAGE ================= */
-
 export default function EditProductPage() {
   const router = useRouter()
   const params = useParams()
+  const queryClient = useQueryClient()
   const id = params.id as string
+  const [showToast, setShowToast] = useState(false)
+  const [toastMessage, setToastMessage] = useState("")
 
   const [form, setForm] = useState<UpdateProductPayload>({
     name: "",
@@ -83,15 +34,10 @@ export default function EditProductPage() {
     description: "",
   })
 
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-  } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ["product", id],
-    queryFn: () => fetchProductById(id),
-    enabled: !!id, // 🔥 FIX
+    queryFn: () => productsApi.getById(Number(id)),
+    enabled: !!id,
   })
 
   useEffect(() => {
@@ -105,91 +51,132 @@ export default function EditProductPage() {
   }, [data])
 
   const mutation = useMutation({
-    mutationFn: updateProduct,
+    mutationFn: (payload: UpdateProductPayload) => productsApi.update(Number(id), payload),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["products"] })
       router.push("/products")
+    },
+    onError: (err: any) => {
+      setToastMessage(err.message || "Failed to update product")
+      setShowToast(true)
     },
   })
 
-  /* ================= RENDER ================= */
-
   if (!id) {
-    return <p className="p-6">Invalid product ID</p>
+    return (
+      <>
+        <Navbar filters={[]} />
+        <div className="p-6">
+          <p className="text-red-600">Invalid product ID</p>
+        </div>
+      </>
+    )
   }
 
   if (isLoading) {
-    return <p className="p-6">Loading product…</p>
+    return (
+      <>
+        <Navbar filters={[]} />
+        <div className="p-6">
+          <p className="text-gray-600">Loading product…</p>
+        </div>
+      </>
+    )
   }
 
   if (isError) {
     return (
-      <p className="p-6 text-red-600">
-        {(error as Error).message}
-      </p>
+      <>
+        <Navbar filters={[]} />
+        <div className="p-6">
+          <p className="text-red-600">{(error as Error).message}</p>
+        </div>
+      </>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="max-w-xl mx-auto bg-white rounded shadow p-6">
+    <>
+      <Navbar filters={[]} />
+      <div className="p-6 bg-gray-50 min-h-screen">
+        <div className="max-w-2xl mx-auto">
+          <div className="bg-white rounded-lg shadow-md border border-gray-200 p-8">
+            <h1 className="text-3xl font-bold text-gray-900 mb-2">Edit Product</h1>
+            <p className="text-gray-600 mb-6">Update product information</p>
 
-        <h1 className="text-2xl font-bold mb-6">
-          Edit Product
-        </h1>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                mutation.mutate(form)
+              }}
+              className="space-y-6"
+            >
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Product Name</label>
+                <input
+                  required
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-transparent transition-all"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                />
+              </div>
 
-        <div className="mb-4">
-          <label className="block mb-1">Name</label>
-          <input
-            className="w-full border px-3 py-2 rounded"
-            value={form.name}
-            onChange={(e) =>
-              setForm({ ...form, name: e.target.value })
-            }
-          />
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Price</label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  step="0.01"
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-transparent transition-all"
+                  value={form.price ?? ""}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      price: e.target.value ? Number(e.target.value) : undefined,
+                    })
+                  }
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                <textarea
+                  rows={4}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-transparent transition-all resize-none"
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                />
+              </div>
+
+              <div className="flex gap-4 pt-4">
+                <button
+                  type="submit"
+                  disabled={mutation.isPending}
+                  className="px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-semibold shadow-md hover:shadow-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {mutation.isPending ? "Updating..." : "Update Product"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.back()}
+                  className="px-6 py-3 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg font-semibold transition-all duration-200"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-
-        <div className="mb-4">
-          <label className="block mb-1">Price</label>
-          <input
-            type="number"
-            className="w-full border px-3 py-2 rounded"
-            value={form.price ?? ""}
-            onChange={(e) =>
-              setForm({
-                ...form,
-                price: e.target.value
-                  ? Number(e.target.value)
-                  : undefined,
-              })
-            }
-          />
-        </div>
-
-        <div className="mb-6">
-          <label className="block mb-1">Description</label>
-          <textarea
-            className="w-full border px-3 py-2 rounded"
-            rows={4}
-            value={form.description}
-            onChange={(e) =>
-              setForm({
-                ...form,
-                description: e.target.value,
-              })
-            }
-          />
-        </div>
-
-        <button
-          onClick={() =>
-            mutation.mutate({ id, payload: form })
-          }
-          disabled={mutation.isPending}
-          className="bg-blue-600 text-white px-4 py-2 rounded"
-        >
-          {mutation.isPending ? "Updating…" : "Update"}
-        </button>
       </div>
-    </div>
+
+      {showToast && (
+        <Toast
+          message={toastMessage}
+          type="error"
+          onClose={() => setShowToast(false)}
+        />
+      )}
+    </>
   )
 }
